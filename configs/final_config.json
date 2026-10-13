@@ -1,0 +1,17 @@
+{
+ "SheafMix": {
+  "gate": "lowrank",
+  "gate_rank": 8,
+  "kappa0": 1.0,
+  "lin_path": true,
+  "ortho": true,
+  "frame_init": "shared"
+ },
+ "CI": {
+  "lin_path": true
+ },
+ "Graph": {
+  "kappa0": 1.0,
+  "lin_path": true
+ }
+}
