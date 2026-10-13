@@ -1,0 +1,8 @@
+data/*
+!data/README.md
+ext/*
+!ext/README.md
+results_fullval/
+logs/
+__pycache__/
+*.pyc
