@@ -1,8 +1,9 @@
-"""Job-queue runner for every SheafMix experiment group.
+"""Runner for the SheafMix experiment groups.
 
-usage:  python run_all_sheaf_experiments.py <group>[,<group>...] <worker-tag> [--threads N] [--reset]
-Results are written incrementally to ../results_fullval/<group>.json (resumable, file-locked so that several
-workers can share one queue).  Sheaf parameters of selected runs are saved to ../results_fullval/artifacts/.
+usage:  python run_all_sheaf_experiments.py <group>[,<group>...] [--reset]
+The result of every experiment is added to ../results_fullval/<group>.json when it finishes, so an interrupted group
+continues where it stopped (--reset clears the entries of interrupted experiments).  Sheaf parameters of selected
+experiments are saved to ../results_fullval/artifacts/.
 """
 import os, sys, json, time, math, argparse, traceback
 import numpy as np, torch
@@ -12,7 +13,7 @@ from common import load, train_eval, Store, ROOT
 from sheaf_models import build_ours, SheafMixPilot, SheafMix
 from baselines import BASELINES, build_baseline
 
-RES = os.path.join(ROOT, "results_fullval")
+RES = os.environ.get("SHEAF_RES", os.path.join(ROOT, "results_fullval"))
 ART = os.path.join(RES, "artifacts")
 HS = [96, 192, 336, 720]
 LR_GRID = [3e-3, 1e-3]
@@ -47,8 +48,8 @@ def key_of(j):
     return "|".join(parts)
 
 
-# ------------------------------------------------------------------------------------------------ job lists
-def jobs_design():
+# ------------------------------------------------------------------------------------------------ experiment lists
+def exps_design():
     out = []
     variants = {"D-base": {}, "D-k01": dict(kappa0=0.1), "D-lowrank": dict(gate="lowrank"),
                 "D-nolin": dict(lin_path=False), "D-pilot": "pilot", "D-CI": dict(mode="ci"),
@@ -72,7 +73,7 @@ def _cfg(m):
     return (c or {}).get(m) if m in OURS else None
 
 
-def jobs_main():
+def exps_main():
     out = []
     order = ["ETTh1", "ETTh2", "Exchange", "ETTm1", "ETTm2", "Weather", "Solar", "ECL", "Traffic"]
     for ds in order:
@@ -86,7 +87,7 @@ def jobs_main():
     return out
 
 
-def jobs_seeds():
+def exps_seeds():
     if ours_cfg() is None:
         return []
     out = []
@@ -116,7 +117,7 @@ def _variant(v):
     return "SheafMix", base
 
 
-def jobs_ablation():
+def exps_ablation():
     if ours_cfg() is None:
         return []
     out = []
@@ -135,7 +136,7 @@ SENS = {"ETTh1": dict(k=[1, 4, 64], nl=[1, 3], kappa0=[0.1, 10.0], L=[48, 192, 3
         "ECL": dict(k=[4, 64], nl=[1], kappa0=[0.1], L=[192, 336])}
 
 
-def jobs_sens():
+def exps_sens():
     if ours_cfg() is None:
         return []
     out = []
@@ -156,7 +157,7 @@ def jobs_sens():
 SCALE_C = [8, 16, 32, 64, 128]
 
 
-def jobs_scale():
+def exps_scale():
     if ours_cfg() is None:
         return []
     out = []
@@ -169,7 +170,7 @@ def jobs_scale():
     return out
 
 
-def jobs_synthetic():
+def exps_synthetic():
     if ours_cfg() is None:
         return []
     import run_synthetic as RS
@@ -177,7 +178,7 @@ def jobs_synthetic():
             for s in range(3) for rho in RS.RHOS for m in RS.MODELS]
 
 
-def jobs_rcf():
+def exps_rcf():
     """Preliminary: orthogonality of channel coupling and periodic modelling (residual cycle forecasting)."""
     if ours_cfg() is None:
         return []
@@ -196,7 +197,7 @@ HD_DS = ["PEMS08", "Weather", "Solar", "PEMS04", "PEMS03", "ECL", "PEMS07", "Tra
 HD_H = {ds: ([12, 24, 48, 96] if ds.startswith("PEMS") else [96, 192, 336, 720]) for ds in HD_DS}
 HD_BASE_PEMS = ["DLinear", "RLinear", "FITS", "SparseTSF", "CycleNet", "TSMixer", "SOFTS", "TQNet"]
 HD_BASE_EXTRA = {"PEMS08": ["iTransformer", "SegRNN", "xPatch"]}
-HD_RERUN = {"Solar": ["CycleNet", "TQNet"]}          # official scripts switch instance normalisation off on Solar
+HD_NORM_ALT = {"Solar": ["CycleNet", "TQNet"]}          # official scripts switch instance normalisation off on Solar
 
 
 def hd_cfg(m, ds):
@@ -227,7 +228,7 @@ def _best(c):
 
 
 def resolve_hd(j, hd_res):
-    """Returns (lr, cfg) for a job that refers to the hd group, or None if the reference runs are not finished."""
+    """Returns (lr, cfg) for an experiment that refers to the hd group, or None if the reference runs are not finished."""
     from baselines import NO_REVIN
     cfg = dict(j["cfg"]) if j.get("cfg") is not None else None
     ds, H0 = j["ds"], j.get("H0", 96)
@@ -255,13 +256,13 @@ def resolve_hd(j, hd_res):
 
 
 def hd_models(ds):
-    base = list(HD_RERUN.get(ds, []))
+    base = list(HD_NORM_ALT.get(ds, []))
     if ds.startswith("PEMS"):
         base = [b for b in HD_BASE_PEMS if not (ds == "PEMS07" and b == "TQNet")] + HD_BASE_EXTRA.get(ds, [])
     return ["SheafMix", "CI", "Graph"] + base
 
 
-def jobs_hd():
+def exps_hd():
     if ours_cfg() is None:
         return []
     out = []
@@ -285,7 +286,7 @@ def jobs_hd():
     return out
 
 
-def jobs_hd_seeds():
+def exps_hd_seeds():
     if ours_cfg() is None:
         return []
     return [dict(group="hd_seeds", model=m, ds=ds, H=HD_H[ds][0], seed=s, lr="auto", H0=HD_H[ds][0], lr_group="hd",
@@ -295,7 +296,7 @@ def jobs_hd_seeds():
 HD_ABL = [("Weather", 96), ("Weather", 336), ("PEMS08", 12), ("PEMS08", 96), ("Solar", 96), ("ECL", 96)]
 
 
-def jobs_hd_ablation():
+def exps_hd_ablation():
     if ours_cfg() is None:
         return []
     out = []
@@ -312,7 +313,7 @@ HD_SENS = {"Weather": dict(k=[1, 4, 64], nl=[1, 3], kappa0=[0.1, 10.0], L=[48, 1
            "PEMS08": dict(k=[1, 4, 64], nl=[1, 3], kappa0=[0.1, 10.0], L=[48, 192, 336, 512])}
 
 
-def jobs_hd_sens():
+def exps_hd_sens():
     if ours_cfg() is None:
         return []
     out = []
@@ -331,7 +332,7 @@ def jobs_hd_sens():
     return out
 
 
-def jobs_hd_scale():
+def exps_hd_scale():
     if ours_cfg() is None:
         return []
     out = []
@@ -344,9 +345,9 @@ def jobs_hd_scale():
     return out
 
 
-GROUPS = {"hd": jobs_hd, "hd_seeds": jobs_hd_seeds, "hd_ablation": jobs_hd_ablation, "hd_sens": jobs_hd_sens,
-          "hd_scale": jobs_hd_scale, "rcf": jobs_rcf, "design": jobs_design, "main": jobs_main, "seeds": jobs_seeds, "ablation": jobs_ablation,
-          "sens": jobs_sens, "scale": jobs_scale, "synthetic": jobs_synthetic}
+GROUPS = {"hd": exps_hd, "hd_seeds": exps_hd_seeds, "hd_ablation": exps_hd_ablation, "hd_sens": exps_hd_sens,
+          "hd_scale": exps_hd_scale, "rcf": exps_rcf, "design": exps_design, "main": exps_main, "seeds": exps_seeds, "ablation": exps_ablation,
+          "sens": exps_sens, "scale": exps_scale, "synthetic": exps_synthetic}
 
 
 def resolve_lr(j, main_res, all_res=None):
@@ -393,7 +394,7 @@ def save_artifacts(model, path):
     np.savez_compressed(path, **d)
 
 
-def run_job(j, lr, log):
+def run_experiment(j, lr, log):
     if j["group"] == "synthetic":
         import run_synthetic as RS
         return RS.run_one(j["model"], j["rho"], j["seed"], _cfg(j["model"]))
@@ -419,10 +420,9 @@ def run_job(j, lr, log):
     return out
 
 
-def worker(groups, tag, threads, reset):
-    torch.set_num_threads(threads)
-    os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
-    logf = open(os.path.join(ROOT, "logs", f"worker_{tag}.log"), "a")
+def run_groups(groups, name, opts, reset):
+    LOGD = os.environ.get("SHEAF_LOGS", os.path.join(ROOT, "logs")); os.makedirs(LOGD, exist_ok=True)
+    logf = open(os.path.join(LOGD, f"{name}.log"), "a")
     def log(s):
         logf.write(s + "\n"); logf.flush()
     stores = {g: Store(os.path.join(RES, f"{g}.json")) for g in set(groups) | {"main", "hd"}}
@@ -451,23 +451,23 @@ def worker(groups, tag, threads, reset):
                     lr = resolve_lr(j, main_res, all_res)
                 if lr is None:
                     continue
-                if stores[g].claim(k, tag):
+                if stores[g].start(k, name):
                     picked = (g, j, k, lr); break
             if picked: break
         if picked is None:
             if pending == 0:
-                log("all done"); return
+                log("finished"); return
             time.sleep(20); continue
         g, j, k, lr = picked
         log(f"[{time.strftime('%H:%M:%S')}] START {g} {k} lr={lr}")
         t0 = time.time()
         try:
-            out = run_job(j, lr, log)
+            out = run_experiment(j, lr, log)
             out["status"] = "done"
         except Exception as e:
             out = {"status": "error", "err": f"{type(e).__name__}: {e}"[:500], "lr": lr}
             log(traceback.format_exc())
-        out["wall"] = time.time() - t0; out["worker"] = tag
+        out["wall"] = time.time() - t0; out["process"] = name
         stores[g].put(k, out)
         log(f"[{time.strftime('%H:%M:%S')}] END   {g} {k} mse={out.get('mse')} val={out.get('val')} "
             f"wall={out['wall']:.0f}s {out['status']}")
@@ -475,7 +475,7 @@ def worker(groups, tag, threads, reset):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("groups"); ap.add_argument("tag")
-    ap.add_argument("--threads", type=int, default=1); ap.add_argument("--reset", action="store_true")
+    ap.add_argument("groups"); ap.add_argument("name", nargs="?", default="main")
+    ap.add_argument("--reset", action="store_true")
     a = ap.parse_args()
-    worker(a.groups.split(","), a.tag, a.threads, a.reset)
+    run_groups(a.groups.split(","), a.name, None, a.reset)

@@ -34,12 +34,13 @@ def _cls(repo, module, attr="Model"):
     return _CACHE[key]
 
 
+DEV = torch.device("cuda" if torch.cuda.is_available() else "cpu")   # device argument of the library models
 TSLIB_DEFAULTS = dict(task_name="long_term_forecast", seq_len=96, label_len=48, pred_len=96, enc_in=7, dec_in=7, c_out=7,
                       d_model=128, n_heads=8, e_layers=2, d_layers=1, d_ff=256, moving_avg=25, factor=3, distil=True,
                       dropout=0.1, embed="timeF", activation="gelu", channel_independence=1, decomp_method="moving_avg",
                       use_norm=1, down_sampling_layers=0, down_sampling_window=1, down_sampling_method=None, seg_len=96,
                       top_k=5, num_kernels=6, freq="h", features="M", num_class=1, patch_len=16, expand=2, d_conv=4,
-                      batch_size=32, use_amp=False, device=torch.device("cpu"), alpha=0.1, top_p=0.5, pos=1,
+                      batch_size=32, use_amp=False, device=DEV, alpha=0.1, top_p=0.5, pos=1,
                       output_attention=False, individual=False, d_core=64, fc_dropout=0.1)
 
 

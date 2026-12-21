@@ -47,7 +47,7 @@ def main_table(res):
             continue
         k, r = min(rs, key=lambda kr: kr[1]["val"])
         out[(m, ds, HS[ds][0])] = dict(r, sel_key=k)
-    return apply_rerun_rule(out)
+    return apply_seed_rule(out)
 
 
 def stopped_at_first_check(r):
@@ -56,16 +56,16 @@ def stopped_at_first_check(r):
     return bool(h) and min(range(len(h)), key=h.__getitem__) == 0 and len(h) < 6
 
 
-def apply_rerun_rule(out):
+def apply_seed_rule(out):
     """Protocol rule: a run whose validation error is lowest at its first check is repeated with two further seeds
     (same learning rate and settings) and the mean of the three runs is reported."""
-    extra = {**_load("hd_check"), **_load("hd_rerun")}
+    extra = {**_load("hd_check"), **_load("hd_seedrule")}
     for (m, ds, H), r in list(out.items()):
         if not stopped_at_first_check(r):
             continue
         more = [v for k, v in extra.items() if k.startswith(f"{m}|{ds}|{H}|s") and not k.startswith(f"{m}|{ds}|{H}|s0|") and _done(v)]
         if len(more) < 2:
-            print("WARNING: rerun missing for", m, ds, H); continue
+            print("WARNING: seed-rule results missing for", m, ds, H); continue
         runs = [r] + more[:2]
         out[(m, ds, H)] = dict(r, mse=float(np.mean([x["mse"] for x in runs])), mae=float(np.mean([x["mae"] for x in runs])),
                                mse_s0=r["mse"], mae_s0=r["mae"], n_runs=3)

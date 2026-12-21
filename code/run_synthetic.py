@@ -94,15 +94,15 @@ def run_one(m, rho, seed, cfg=None):
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("tag"); ap.add_argument("--part", type=int, default=0)
+    ap = argparse.ArgumentParser(); ap.add_argument("name", nargs="?", default="main"); ap.add_argument("--part", type=int, default=0)
     ap.add_argument("--nparts", type=int, default=1)
-    a = ap.parse_args(); torch.set_num_threads(1)
+    a = ap.parse_args()
     st = Store(os.path.join(ROOT, "results_fullval", "synthetic.json"))
-    jobs = [(r, s, m) for s in range(3) for r in RHOS for m in MODELS]
-    jobs = jobs[a.part::a.nparts]
-    for rho, seed, m in jobs:
+    exps = [(r, s, m) for s in range(3) for r in RHOS for m in MODELS]
+    exps = exps[a.part::a.nparts]
+    for rho, seed, m in exps:
         k = f"{m}|rho{rho}|s{seed}"
-        if not st.claim(k, a.tag): continue
+        if not st.start(k, a.name): continue
         x, grp, lam = make(rho, seed); sp = splits(x)
         torch.manual_seed(seed)
         model = build_ours(m, L, H, C)

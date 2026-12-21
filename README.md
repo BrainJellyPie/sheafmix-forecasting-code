@@ -12,14 +12,21 @@ This archive contains the experiment code only. Datasets, baseline repositories,
 ```
 code/
   common.py                     data pipeline, splits, training and evaluation loop
-  sheaf_models.py               SheafMix layer, CI backbone, and the controlled variants
-  baselines.py                  adapters around the official baseline implementations
-  run_all_sheaf_experiments.py  job runner for all experiment groups
-  run_rerun_early.py            repeated runs of the protocol rule in Appendix B
+  sheaf_models.py               SheafMix layer, CI backbone, controlled variants, and gate variants
+  baselines.py                  adapters around the official baseline code
+  extra_baselines.py            LIFT in the form of LightMTS
+  stgnn.py                      DCRNN, STGCN, Graph WaveNet, AGCRN, and MTGNN on the shared windows and targets
+  run_all_sheaf_experiments.py  experiments of the main comparison
+  run_seed_rule.py              three-seed evaluation under the seed rule of the Supplementary Material
+  run_revision.py               three-seed comparison, graph models, LIFT, gate variants, and controlled variants
   run_synthetic.py              synthetic benchmark with known channel groups
-  run_efficiency.py             training-step time and peak memory versus channel count
-  aggregate.py, aggregate_hd.py result collection and model selection
+  run_synthetic_ext.py          extended synthetic benchmark (one factor of the base design changed at a time)
+  run_efficiency_rev.py         training-step time and peak memory versus the number of channels
+  aggregate.py, aggregate_hd.py result collection and model selection of the main comparison
+  analysis_revision.py          three-seed results, significance tests, regimes, correlation shift, and gate variants
+  analysis_lags.py              lead-lag structure of strongly related channel pairs
   interp.py, interp_hd.py       analysis of the learned sheaves
+  make_tables.py, plot_revision.py  tables and figures from the result files
 configs/final_config.json       configuration of SheafMix and of the controlled variants
 data/                           place the datasets here (see below)
 ext/                            place the baseline repositories here (see below)
@@ -27,7 +34,7 @@ ext/                            place the baseline repositories here (see below)
 
 ## Requirements
 
-Tested with Python 3.13, PyTorch 2.14, NumPy 2.5, pandas 3.0, SciPy 1.18, and scikit-learn 1.9.
+Tested with Python 3.13, PyTorch 2.14 and 2.15, NumPy 2.5, pandas 3.0, SciPy 1.18, and scikit-learn 1.9.
 
 ```
 pip install -r requirements.txt
@@ -44,9 +51,11 @@ Download the datasets from their original sources and place them as follows.
 | ECL | `data/electricity.csv` |
 | Traffic | `data/traffic.csv` |
 | PEMS03, PEMS04, PEMS07, PEMS08 | `data/pems/PEMS03.npz`, `data/pems/PEMS04.npz`, `data/pems/PEMS07.npz`, `data/pems/PEMS08.npz` |
+| Road graphs of PEMS04 and PEMS08 | `data/pems/PEMS04_adj.csv`, `data/pems/PEMS08_adj.csv` (columns `from_id`, `to_id`, `cost`) |
 
 Weather, Solar, ECL, and Traffic are distributed with the long-term forecasting benchmarks of Autoformer and the
-Time-Series-Library. The PEMS files are the traffic flow recordings released with STSGCN, of which the first feature is used.
+Time-Series-Library. The PEMS files are the traffic flow recordings released with STSGCN, of which the first feature is used,
+and the road graphs are the distance lists released with the same recordings.
 
 ## Baselines
 
@@ -64,24 +73,35 @@ The baselines run with the code of their original releases. Clone each repositor
 | `SparseTSF` | https://github.com/lss-1138/SparseTSF |
 | `xPatch` | https://github.com/stitsyuk/xPatch |
 | `TimeKAN` | https://github.com/huangst21/TimeKAN |
+| `LIFT` | https://github.com/SJTU-DMTai/LIFT |
+| `DCRNN` | https://github.com/chnsh/DCRNN_PyTorch |
+| `STGCN` | https://github.com/hazdzz/STGCN |
+| `GWN` | https://github.com/nnzhan/Graph-WaveNet |
+| `AGCRN` | https://github.com/LeiBAI/AGCRN |
+| `MTGNN` | https://github.com/nnzhan/MTGNN |
 
 ## Running the experiments
 
-All commands run from `code/`. Results are written to `results_fullval/` next to `code/`. The runner keeps a resumable job
-queue, so several processes with different tags can share one experiment group.
+All commands run from `code/`. Results are written to `results_fullval/` next to `code/` unless `SHEAF_RES` names another
+folder. The result of every experiment is added to the result file of its group when it finishes, so an interrupted group
+continues where it stopped. The seed of every experiment is defined in the runners.
 
 ```
 # comparison with published models and controlled variants on the eight benchmarks
-python run_all_sheaf_experiments.py hd worker0
+python run_all_sheaf_experiments.py hd
 # further seeds at the first horizon, component ablation, sensitivity, and channel subsets of ECL
-python run_all_sheaf_experiments.py hd_seeds,hd_ablation,hd_sens,hd_scale worker0
-# repeated runs of the protocol rule (model, benchmark, horizon, seed)
-python run_rerun_early.py SheafMix PEMS08 12 1
+python run_all_sheaf_experiments.py hd_seeds,hd_ablation,hd_sens,hd_scale
+# seed rule of the Supplementary Material (model, benchmark, horizon, seed)
+python run_seed_rule.py SheafMix PEMS08 12 1
+# three seeds, graph models, longer schedule, LIFT, gate variants, controlled variants, and synthetic variants
+python run_revision.py rv_seeds,rv_core2,rv_stgnn,rv_stdir,rv_stlong,rv_lift,rv_var,rv_var2,rv_ctrl,rv_clust,rv_syn,rv_syn2,rv_syn3,rv_syn4
 # synthetic benchmark
-python run_synthetic.py worker0
-# training-step time and peak memory versus channel count
-EFF_CYCLE=1 python run_efficiency.py
-# result tables and analysis of the learned sheaves
+python run_synthetic.py
+# training-step time and peak memory versus the number of channels
+EFF_CYCLE=168 python run_efficiency_rev.py
+# result tables, figures, and analysis of the learned sheaves
 python aggregate_hd.py
 python interp_hd.py
+python make_tables.py ../tables lags syn seeds stgnn dynamic ctrl syn2 syn3 syndyn cost
+python plot_revision.py ../figures synthetic dynamic cost
 ```

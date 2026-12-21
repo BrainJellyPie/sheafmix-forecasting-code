@@ -11,7 +11,8 @@ import os, json, time, math, fcntl
 import numpy as np, pandas as pd, torch, torch.nn.functional as F
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_DIR = os.path.join(ROOT, "data")
+DATA_DIR = os.environ.get("SHEAF_DATA", os.path.join(ROOT, "data"))
+CACHE_DIR = os.environ.get("SHEAF_CACHE", DATA_DIR)
 
 DATASETS = {
     # name: (file, split kind, cycle length used by CycleNet/TQNet)
@@ -34,7 +35,7 @@ def _time_features(dates):
 
 
 def _raw(name):
-    cache = os.path.join(DATA_DIR, f"{name}.npz")
+    cache = os.path.join(CACHE_DIR, f"{name}.npz")
     if os.path.exists(cache):
         z = np.load(cache); return z["x"], z["m"]
     f = DATASETS[name][0]
@@ -48,7 +49,7 @@ def _raw(name):
     else:
         df = pd.read_csv(os.path.join(DATA_DIR, f))
         x = df[df.columns[1:]].to_numpy(np.float32); m = _time_features(df["date"].values)
-    np.savez(cache, x=x, m=m)
+    os.makedirs(CACHE_DIR, exist_ok=True); np.savez(cache, x=x, m=m)
     return x, m
 
 
@@ -82,7 +83,7 @@ class Split:
         ix, iy = idx[:, None] + self.aL, idx[:, None] + self.L + self.aH
         il = idx[:, None] + self.alab
         return dict(x=self.x[ix], y=self.x[iy], xm=self.m[ix], ym=self.m[il], ylab=self.x[il],
-                    cyc=(idx + self.start) % self.cycle)
+                    cyc=(idx + self.start) % self.cycle, abs=idx + self.start)
 
 
 def load(name, L=96, H=96, channels=None):
@@ -178,11 +179,11 @@ class Store:
         def f(d): d[key] = val; return d
         self._locked(f)
 
-    def claim(self, key, tag):
-        """Atomically mark a job as running; returns True if this worker got it."""
+    def start(self, key, name):
+        """Mark an experiment as started; returns False if another process has already started it."""
         got = {}
         def f(d):
             if key in d: got["v"] = False; return None
-            d[key] = {"status": "running", "worker": tag, "t": time.time()}; got["v"] = True; return d
+            d[key] = {"status": "running", "process": name, "t": time.time()}; got["v"] = True; return d
         self._locked(f)
         return got["v"]
